@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PutridParrot.MultiTenant/PutridParrot.MultiTenant.csproj" />
+    <Project Path="src/PutridParrot.MultiTenant.AspNetCore/PutridParrot.MultiTenant.AspNetCore.csproj" />
+    <Project Path="src/PutridParrot.MultiTenant.EntityFrameworkCore/PutridParrot.MultiTenant.EntityFrameworkCore.csproj" />
+    <Project Path="src/PutridParrot.MultiTenant.EntityFrameworkCore.PostgreSQL/PutridParrot.MultiTenant.EntityFrameworkCore.PostgreSQL.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/PersonalSpace/PersonalSpace.csproj" />
+    <Project Path="samples/TeamWorkspace/TeamWorkspace.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PutridParrot.MultiTenant.Samples.Tests/PutridParrot.MultiTenant.Samples.Tests.csproj" />
+    <Project Path="tests/PutridParrot.MultiTenant.Tests/PutridParrot.MultiTenant.Tests.csproj" />
+  </Folder>
+</Solution>

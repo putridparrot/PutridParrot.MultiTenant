@@ -1,0 +1,11 @@
+<Project>
+  <!-- By default the samples build against the source. With -p:UsePackages=true they use the packed libraries, as an app would. -->
+  <ItemGroup Condition="'$(UsePackages)' != 'true'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/PutridParrot.MultiTenant.AspNetCore/PutridParrot.MultiTenant.AspNetCore.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/PutridParrot.MultiTenant.EntityFrameworkCore.PostgreSQL/PutridParrot.MultiTenant.EntityFrameworkCore.PostgreSQL.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UsePackages)' == 'true'">
+    <PackageReference Include="PutridParrot.MultiTenant.AspNetCore" VersionOverride="$(MultiTenantVersion)" />
+    <PackageReference Include="PutridParrot.MultiTenant.EntityFrameworkCore.PostgreSQL" VersionOverride="$(MultiTenantVersion)" />
+  </ItemGroup>
+</Project>

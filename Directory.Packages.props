@@ -1,0 +1,28 @@
+<Project>
+  <!-- The libraries depend on the first release of each major version, so they never force an app to upgrade a patch. -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <DotNetPackages>10.0.0</DotNetPackages>
+    <DotNetTestPackages>10.0.16</DotNetTestPackages>
+    <NpgsqlEfVersion>10.0.4</NpgsqlEfVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' != 'net10.0'">
+    <DotNetPackages>11.0.0</DotNetPackages>
+    <DotNetTestPackages>11.0.1</DotNetTestPackages>
+    <NpgsqlEfVersion>11.0.0</NpgsqlEfVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(DotNetPackages)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="$(DotNetPackages)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="$(DotNetPackages)" />
+    <!-- Samples -->
+    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="$(DotNetTestPackages)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="$(DotNetTestPackages)" />
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="$(NpgsqlEfVersion)" />
+    <!-- Tests -->
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="$(DotNetTestPackages)" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+</Project>

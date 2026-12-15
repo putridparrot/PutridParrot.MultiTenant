@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Tenant query filters and a save guard for Entity Framework Core.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <ProjectReference Include="../PutridParrot.MultiTenant/PutridParrot.MultiTenant.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Finds the tenant of an ASP.NET Core request from a claim, route, subdomain or header, and checks the user may use it.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../PutridParrot.MultiTenant/PutridParrot.MultiTenant.csproj" />
+  </ItemGroup>
+</Project>

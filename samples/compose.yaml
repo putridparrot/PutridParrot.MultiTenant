@@ -1,0 +1,10 @@
+# Postgres for the samples: docker compose -f samples/compose.yaml up -d
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: local-only
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - ./db/app-role.sql:/docker-entrypoint-initdb.d/app-role.sql:ro

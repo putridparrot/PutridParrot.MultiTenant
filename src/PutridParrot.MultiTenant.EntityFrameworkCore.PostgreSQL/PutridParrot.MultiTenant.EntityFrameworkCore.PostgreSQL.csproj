@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Postgres row-level security for tenant tables: a second layer that also covers raw SQL and bulk updates.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PutridParrot.MultiTenant.EntityFrameworkCore/PutridParrot.MultiTenant.EntityFrameworkCore.csproj" />
+  </ItemGroup>
+</Project>

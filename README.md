@@ -1,0 +1,147 @@
+# PutridParrot.MultiTenant
+
+Keeps tenants apart in .NET apps that share one database: finds each request's tenant, filters queries to it, checks every save, and can have Postgres enforce the same rule.
+
+Early alpha, for .NET 10 and .NET 11. Not yet published to NuGet.
+
+| Package | What it adds |
+|---|---|
+| `PutridParrot.MultiTenant` | The current tenant, and scopes for background work |
+| `PutridParrot.MultiTenant.AspNetCore` | Finds the tenant of a request |
+| `PutridParrot.MultiTenant.EntityFrameworkCore` | Query filters and a save guard |
+| `PutridParrot.MultiTenant.EntityFrameworkCore.PostgreSQL` | Postgres row-level security |
+
+## Getting started
+
+Mark what belongs to a tenant, with the base class or by implementing `ITenantOwned`:
+
+```csharp
+public class Product : TenantEntity
+{
+    public required string Name { get; set; }
+}
+```
+
+Give your context the tenant and apply the filters:
+
+```csharp
+public class ShopDbContext(DbContextOptions<ShopDbContext> options, ITenantContext tenant)
+    : DbContext(options), ITenantDbContext
+{
+    public ITenantContext CurrentTenant => tenant;
+    public DbSet<Product> Products => Set<Product>();
+
+    protected override void OnModelCreating(ModelBuilder b) => b.ApplyTenantFilters(this);
+}
+```
+
+Register it:
+
+```csharp
+builder.Services.AddDbContext<ShopDbContext>(o => o.UseNpgsql(connectionString));
+builder.Services.AddMultiTenant(t => t.ResolveFromClaim("tenant_id"))
+    .AddPostgreSqlIsolation<ShopDbContext>(); // or AddEntityFrameworkCore<ShopDbContext>() for filters only
+
+app.UseAuthentication();
+app.UseMultiTenant();
+app.UseAuthorization();
+
+app.MapGet("/products", (ShopDbContext db) => db.Products.ToListAsync()).RequireTenant();
+```
+
+Queries now return only the current tenant's products, and new ones are given its id. With no tenant, queries return nothing and saves throw.
+
+## Finding the tenant
+
+Resolvers run in the order you add them: `ResolveFromClaim`, `ResolveFromRoute`, `ResolveFromSubdomain`, `ResolveFromHeader`, or your own with `ResolveWith`.
+
+A claim in a signed token is trusted. Anything else is text the caller chose, so you must say who may use which tenant:
+
+```csharp
+builder.Services.AddMultiTenant(t => t
+    .ResolveFromRoute("workspace")
+    .ValidateAccessWith<MembershipCheck>()); // returns the tenant's id, or null to refuse
+```
+
+A signed-in user who names a tenant they can't have gets 403, the same whether or not it exists. An anonymous visitor carries on without a tenant, so sign-in pages still work.
+
+## Background jobs and work across tenants
+
+```csharp
+await scopes.RunAsync(tenantId, async (services, ct) =>
+{
+    var db = services.GetRequiredService<ShopDbContext>(); // works for tenantId
+});
+
+await scopes.RunAsSystemAsync("nightly totals", async (services, ct) =>
+{
+    var db = services.GetRequiredService<ShopDbContext>();
+    var count = await db.Products.AcrossTenants().CountAsync(ct);
+});
+```
+
+Inject `ITenantScopeFactory`. Each call gets its own scope, so use the services it passes you. `AcrossTenants()` throws outside a system scope, and the reason is logged.
+
+## What is and isn't covered
+
+The test suite tries each of these as one tenant attacking another:
+
+| Attempt | Filters and guard | With row-level security |
+|---|---|---|
+| LINQ, `Find`, `Include`, joins, `FromSql` | Stopped | Stopped |
+| Adding, changing or deleting another tenant's row | Stopped | Stopped |
+| `ExecuteUpdate` / `ExecuteDelete` on others' rows | Stopped | Stopped |
+| `ExecuteUpdate` that changes `TenantId` itself | **Not stopped** | Stopped |
+| `IgnoreQueryFilters()` | **Not stopped** | Stopped |
+| `SqlQuery`, `ExecuteSql` | **Not stopped** | Stopped |
+| A foreign key pointing at another tenant's row | **Not stopped** | **Not stopped** |
+
+For the last one, include the tenant in the key, as Postgres doesn't apply row-level security to foreign key checks:
+
+```csharp
+b.Entity<Order>().HasMany(o => o.Lines).WithOne()
+    .HasForeignKey(l => new { l.OrderId, l.TenantId })
+    .HasPrincipalKey(o => new { o.Id, o.TenantId });
+```
+
+Caches, files and queues aren't covered yet: put the tenant in those keys and names yourself.
+
+## Row-level security
+
+Turn it on in the migration that creates each table:
+
+```csharp
+migrationBuilder.EnableTenantIsolation("Products");
+migrationBuilder.EnableTenantIsolation("Invoices", o => o.AllowSystem = true);
+```
+
+Without `AllowSystem`, a system scope sees nothing in that table. `SharedWithColumn` and `ReadableByAll` cover rows shared with one other tenant or readable by everyone.
+
+Two things silently turn the protection off or break it:
+
+- **The app's database role.** Superusers and `BYPASSRLS` roles skip every policy. Run migrations as the owner and the app as an ordinary role.
+- **Transaction-mode poolers.** PgBouncer in that mode, Neon's `-pooler` endpoint and Npgsql multiplexing can run a statement on a connection set up for another request. Use Npgsql's own pool.
+
+It protects against mistakes in your code, not against SQL injection: injected SQL could change the tenant setting itself.
+
+## Good to know
+
+- `TenantId` is a `Guid`, and becomes a concurrency token: that is what stops an update through a made-up entity carrying another row's id. Such a save throws `DbUpdateConcurrencyException`.
+- If your `SaveChanges` override reads `TenantId`, for an audit trail say, call `ChangeTracker.EnforceTenant(CurrentTenant)` first.
+- To give an entity a filter of its own, declare one named `TenantFilter.Name` before `ApplyTenantFilters`. To let every tenant read an entity, pass it as `except:`.
+- Forgetting `ApplyTenantFilters`, or using `AddDbContextPool`, throws when the context is first used.
+- Table-per-type inheritance hasn't been tested.
+
+## Samples
+
+- [PersonalSpace](samples/PersonalSpace): every user is a tenant, with shared diaries and a reminder job.
+- [TeamWorkspace](samples/TeamWorkspace): the tenant is in the URL, with members, an audit trail and a job across workspaces.
+
+```
+docker compose -f samples/compose.yaml up -d
+dotnet run --project samples/PersonalSpace
+```
+
+## Building
+
+`dotnet test` needs Docker, and the .NET 10 and 11 runtimes.
