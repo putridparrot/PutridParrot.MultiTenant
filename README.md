@@ -155,7 +155,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app; -- a
 
 The app checks its role as it starts, and stops if it's the wrong kind. The database must be reachable then. `AddPostgreSqlIsolation<ShopDbContext>(checkRole: false)` turns the check off.
 
-**2. Turn on isolation** in the migration that creates each table. The app won't start if a table that holds tenants' rows is missing it:
+**2. Turn on isolation** in the migration that creates each table. The app won't start if a table that holds tenants' rows is missing it, or if the app can use a view that gets past it:
 
 ```csharp
 migrationBuilder.EnableTenantIsolation("Products");
@@ -164,7 +164,9 @@ migrationBuilder.EnableTenantIsolation("Invoices", o => o.AllowSystem = true);
 
 Without `AllowSystem`, a system scope sees nothing in that table. `SharedWithColumn` and `ReadableByAll` cover rows shared with one other tenant or readable by everyone.
 
-To leave a table unprotected on purpose, use `AddPostgreSqlIsolation<ShopDbContext>(except: typeof(Product))`. The check looks at whether row-level security is on, not at what policies you write yourself. It skips tables that don't exist yet, so run migrations before the app starts. It also skips views: create those over tenant tables `WITH (security_invoker = true)`, or they read with their owner's rights and can show every tenant's rows.
+To leave a table unprotected on purpose, use `AddPostgreSqlIsolation<ShopDbContext>(except: typeof(Product))`. The check looks at whether row-level security is on, not at what policies you write yourself. It skips tables that don't exist yet, so run migrations before the app starts.
+
+Create views over tenant tables `WITH (security_invoker = true)` (Postgres 15 or later). Other views read as their owner, so one made by a superuser shows every tenant's rows. A materialized view is a copy that can't be protected: revoke the app's access, or map an entity to it and pass that as `except:`. `SECURITY DEFINER` functions have the same risk, and aren't checked.
 
 **3. Avoid transaction-mode poolers.** PgBouncer in that mode, Neon's `-pooler` endpoint and Npgsql multiplexing can run a statement on a connection set up for another request. Nothing checks for this. Use Npgsql's own pool.
 
