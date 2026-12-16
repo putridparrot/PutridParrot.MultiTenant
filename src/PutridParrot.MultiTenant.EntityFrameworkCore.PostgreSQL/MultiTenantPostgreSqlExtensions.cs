@@ -2,6 +2,8 @@ using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace PutridParrot.MultiTenant.EntityFrameworkCore.PostgreSQL;
 
@@ -17,10 +19,17 @@ public static class MultiTenantPostgreSqlExtensions
     /// transaction-mode pooler (PgBouncer in that mode, Neon's "-pooler" endpoint) or Npgsql multiplexing is not, since
     /// a statement could run on a connection set up for someone else's request.
     /// </remarks>
-    public static MultiTenantBuilder AddPostgreSqlIsolation<TContext>(this MultiTenantBuilder builder)
+    /// <param name="builder">The builder.</param>
+    /// <param name="checkRole">
+    /// Connects when the app's host starts, and stops it if the role is a superuser or has <c>BYPASSRLS</c>, as Postgres
+    /// then skips every policy. The app also won't start if the database can't be reached.
+    /// </param>
+    public static MultiTenantBuilder AddPostgreSqlIsolation<TContext>(this MultiTenantBuilder builder, bool checkRole = true)
         where TContext : DbContext, ITenantDbContext
     {
         builder.Services.ConfigureDbContext<TContext>(options => options.UsePostgreSqlIsolation());
+        if (checkRole)
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, DatabaseRoleCheck<TContext>>());
         return builder;
     }
 
