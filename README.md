@@ -162,7 +162,7 @@ Files and queues aren't covered yet: put the tenant in those names yourself. For
 
 | Feature | What it does |
 |---|---|
-| `AddPostgreSqlIsolation<TContext>()` | Tells Postgres the current tenant each time a connection opens, and checks the app's role and tables at startup |
+| `AddPostgreSqlIsolation<TContext>()` | Tells Postgres the current tenant with every command, and checks the app's role and tables at startup |
 | `EnableTenantIsolation`, `DisableTenantIsolation` | Add or remove a table's policies in a migration |
 | `TenantIsolation.EnableSql`, `DisableSql` | The same as SQL, if you don't use EF Core migrations |
 | `db.UseTenantAsync(tenantId)` | Sets the tenant part-way through a transaction, such as when signing up a new one |
@@ -189,7 +189,11 @@ To leave a table unprotected on purpose, use `AddPostgreSqlIsolation<ShopDbConte
 
 Create views over tenant tables `WITH (security_invoker = true)` (Postgres 15 or later). Other views read as their owner, so one made by a superuser shows every tenant's rows. A materialized view is a copy that can't be protected: revoke the app's access, or map an entity to it and pass that as `except:`. `SECURITY DEFINER` functions have the same risk, and aren't checked.
 
-**3. Avoid transaction-mode poolers.** PgBouncer in that mode, Neon's `-pooler` endpoint and Npgsql multiplexing can run a statement on a connection set up for another request. Nothing checks for this. Use Npgsql's own pool.
+**Connection poolers.** The tenant is set for one transaction at a time and never left on a connection, so a pooler in transaction mode can share connections between requests. The isolation tests also run through PgBouncer in that mode. This has some effects:
+
+- Every save runs in a transaction, even a single row.
+- Commands you send yourself on the context's connection, with Dapper for example, see no rows unless they run in a transaction started with `db.Database.BeginTransactionAsync()`.
+- Statements that can't run in a transaction, such as `VACUUM`, fail through `ExecuteSql`. They still work in migrations.
 
 Row-level security protects against mistakes in your code, not against SQL injection: injected SQL could change the tenant setting itself.
 

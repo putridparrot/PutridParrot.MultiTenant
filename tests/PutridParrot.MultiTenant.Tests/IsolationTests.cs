@@ -1,4 +1,6 @@
+using System.Transactions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using PutridParrot.MultiTenant.EntityFrameworkCore;
@@ -10,7 +12,12 @@ namespace PutridParrot.MultiTenant.Tests;
 /// One tenant (mine) tries every way to reach another's (theirs) rows. Each runs with query filters alone and with
 /// row-level security as well. Where filters alone aren't enough, the test says so: the README lists those.
 /// </summary>
-public sealed class IsolationTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>, IAsyncLifetime
+public sealed class IsolationTests(PostgresFixture postgres) : IsolationTestsBase(postgres), IClassFixture<PostgresFixture>;
+
+/// <summary>Every attack again, through a pooler that hands each transaction any connection.</summary>
+public sealed class PooledIsolationTests(PooledPostgresFixture postgres) : IsolationTestsBase(postgres), IClassFixture<PooledPostgresFixture>;
+
+public abstract class IsolationTestsBase(PostgresFixture postgres) : IAsyncLifetime
 {
     private readonly Guid _mine = Guid.NewGuid();
     private readonly Guid _theirs = Guid.NewGuid();
@@ -333,7 +340,77 @@ public sealed class IsolationTests(PostgresFixture postgres) : IClassFixture<Pos
     }
 
     [Fact]
-    public async Task UseTenant_reaches_a_connection_that_is_already_open()
+    public async Task Open_connections_that_take_turns_keep_their_own_tenant()
+    {
+        var tenants = Enumerable.Range(0, 6).Select(i => i % 2 == 0 ? _mine : _theirs).ToList();
+        var scopes = tenants.Select(_ => _services[true].CreateAsyncScope()).ToList();
+        var contexts = scopes.Select(scope => scope.ServiceProvider.GetRequiredService<ShopDbContext>()).ToList();
+        for (var i = 0; i < contexts.Count; i++)
+        {
+            contexts[i].CurrentTenant.Set(tenants[i]);
+            await contexts[i].Database.OpenConnectionAsync();
+        }
+
+        for (var round = 0; round < 3; round++)
+        {
+            for (var i = 0; i < contexts.Count; i++)
+            {
+                Assert.Equal([tenants[i]], await contexts[i].Orders.IgnoreQueryFilters().Select(o => o.TenantId).Distinct().ToListAsync());
+                Assert.Equal([tenants[i]], contexts[i].Orders.IgnoreQueryFilters().Select(o => o.TenantId).Distinct().ToList());
+                contexts[i].Add(new Order { Name = $"round {round}" });
+                _ = round == 0 ? contexts[i].SaveChanges() : await contexts[i].SaveChangesAsync();
+            }
+        }
+
+        foreach (var scope in scopes)
+            await scope.DisposeAsync();
+    }
+
+    [Fact]
+    public Task Nothing_is_left_on_the_connection() => AsMe(true, async db =>
+    {
+        await db.Database.OpenConnectionAsync();
+        Assert.Single(await db.Orders.ToListAsync());
+        db.Add(new Order { Name = "second" });
+        await db.SaveChangesAsync();
+
+        await using var command = db.Database.GetDbConnection().CreateCommand(); // not through EF Core
+        command.CommandText = "SELECT count(*) FROM \"Orders\"";
+        Assert.Equal(0L, await command.ExecuteScalarAsync());
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        command.Transaction = transaction.GetDbTransaction();
+        Assert.Equal(2L, await command.ExecuteScalarAsync());
+    });
+
+    [Theory, InlineData(false), InlineData(true)]
+    public Task Saving_still_notices_a_row_that_has_gone(bool rls) => AsMe(rls, async db =>
+    {
+        db.AddRange(new Order { Name = "a" }, new Order { Name = "b" }, new Order { Name = "c" });
+        Assert.Equal(3, await db.SaveChangesAsync());
+        var orders = await db.Orders.Where(o => o.Name != "mine").OrderBy(o => o.Name).ToListAsync();
+        await db.Orders.Where(o => o.Name == "c").ExecuteDeleteAsync();
+        orders.ForEach(o => o.Name += "!");
+        var error = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync());
+        Assert.Equal("c!", ((Order)Assert.Single(error.Entries).Entity).Name);
+        db.ChangeTracker.Clear();
+        Assert.Equal(["a", "b", "mine"], await db.Orders.Select(o => o.Name).OrderBy(n => n).ToListAsync()); // all or nothing
+    });
+
+    [Fact]
+    public Task A_transaction_scope_has_the_tenant() => AsMe(true, async db =>
+    {
+        using (var scope = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
+        {
+            db.Add(new Order { Name = "second" });
+            await db.SaveChangesAsync();
+            scope.Complete();
+        }
+        Assert.Equal(2, await db.Orders.CountAsync());
+    });
+
+    [Fact]
+    public async Task UseTenant_reaches_a_transaction_that_is_already_open()
     {
         await using var scope = _services[true].CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ShopDbContext>();

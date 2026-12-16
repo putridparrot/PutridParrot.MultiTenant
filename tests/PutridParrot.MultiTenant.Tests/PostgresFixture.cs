@@ -3,6 +3,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using PutridParrot.MultiTenant.EntityFrameworkCore;
 using PutridParrot.MultiTenant.EntityFrameworkCore.PostgreSQL;
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Containers;
+using DotNet.Testcontainers.Networks;
 using Testcontainers.PostgreSql;
 
 namespace PutridParrot.MultiTenant.Tests;
@@ -11,11 +14,17 @@ namespace PutridParrot.MultiTenant.Tests;
 /// A real Postgres with the same tables in two databases, one with row-level security. Tests connect as "app", an
 /// ordinary role: the container's own user is a superuser, which row-level security doesn't apply to. Needs Docker.
 /// </summary>
-public sealed class PostgresFixture : IAsyncLifetime
+public class PostgresFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:18").Build();
+    private readonly INetwork _network = new NetworkBuilder().Build();
+    private readonly PostgreSqlContainer _container;
 
-    public string ConnectionString(bool rls, int maxPoolSize = 20) => new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
+    public PostgresFixture() =>
+        _container = new PostgreSqlBuilder("postgres:18").WithNetwork(_network).WithNetworkAliases("db").Build();
+
+    protected INetwork Network => _network;
+
+    public virtual string ConnectionString(bool rls, int maxPoolSize = 20) => new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
     {
         Database = rls ? "rls" : "plain",
         Username = "app",
@@ -23,7 +32,7 @@ public sealed class PostgresFixture : IAsyncLifetime
         MaxPoolSize = maxPoolSize
     }.ConnectionString;
 
-    public async Task InitializeAsync()
+    public virtual async Task InitializeAsync()
     {
         await _container.StartAsync();
         await ExecuteAsOwnerAsync("postgres", "CREATE ROLE app LOGIN PASSWORD 'app' NOSUPERUSER NOBYPASSRLS");
@@ -44,7 +53,11 @@ public sealed class PostgresFixture : IAsyncLifetime
         await ExecuteAsOwnerAsync("rls", TenantIsolation.EnableSql("Jobs", new() { ReadableByAll = true }));
     }
 
-    public Task DisposeAsync() => _container.DisposeAsync().AsTask();
+    public virtual async Task DisposeAsync()
+    {
+        await _container.DisposeAsync();
+        await _network.DisposeAsync();
+    }
 
     /// <summary>An application's services, set up as the README says.</summary>
     public ServiceProvider CreateServices(bool rls, int maxPoolSize = 20)
@@ -86,4 +99,39 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     public string OwnerConnectionString(string database) =>
         new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Database = database }.ConnectionString;
+}
+
+/// <summary>The same, but the app connects through PgBouncer, which shares two connections between all its requests.</summary>
+public sealed class PooledPostgresFixture : PostgresFixture
+{
+    private IContainer _pooler = null!;
+
+    public override string ConnectionString(bool rls, int maxPoolSize = 20) => new NpgsqlConnectionStringBuilder(base.ConnectionString(rls, maxPoolSize))
+    {
+        Host = _pooler.Hostname,
+        Port = _pooler.GetMappedPublicPort(5432)
+    }.ConnectionString;
+
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        _pooler = new ContainerBuilder("edoburu/pgbouncer:v1.24.1-p1")
+            .WithNetwork(Network)
+            .WithEnvironment("DB_HOST", "db")
+            .WithEnvironment("DB_USER", "app")
+            .WithEnvironment("DB_PASSWORD", "app")
+            .WithEnvironment("AUTH_TYPE", "scram-sha-256")
+            .WithEnvironment("POOL_MODE", "transaction")
+            .WithEnvironment("DEFAULT_POOL_SIZE", "2")
+            .WithPortBinding(5432, true)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("process up"))
+            .Build();
+        await _pooler.StartAsync();
+    }
+
+    public override async Task DisposeAsync()
+    {
+        await _pooler.DisposeAsync();
+        await base.DisposeAsync();
+    }
 }
