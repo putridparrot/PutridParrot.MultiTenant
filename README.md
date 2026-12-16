@@ -62,7 +62,7 @@ Queries now return only the current tenant's products, and new ones are given it
 
 Resolvers run in the order you add them: `ResolveFromClaim`, `ResolveFromRoute`, `ResolveFromSubdomain`, `ResolveFromHeader`, or your own with `ResolveWith`.
 
-A claim in a signed token is trusted. Anything else is text the caller chose, so you must say who may use which tenant:
+A claim in a signed token is trusted, unless you [ask for it to be checked](#when-someone-is-removed-from-a-tenant). Anything else is text the caller chose, so you must say who may use which tenant:
 
 ```csharp
 builder.Services.AddMultiTenant(t => t
@@ -71,6 +71,32 @@ builder.Services.AddMultiTenant(t => t
 ```
 
 A signed-in user who names a tenant they can't have gets 403, the same whether or not it exists. An anonymous visitor carries on without a tenant, so sign-in pages still work.
+
+### When someone is removed from a tenant
+
+A trusted claim is believed until the token or cookie it is in expires, so someone you remove keeps their access until then. If that is too long, have every request checked:
+
+```csharp
+builder.Services.AddMultiTenant(t => t
+    .ResolveFromClaim("tenant_id", checkAccess: true)
+    .ValidateAccessWith<MembershipCheck>());
+
+class MembershipCheck(AccountsDbContext db) : ITenantAccessValidator
+{
+    public async ValueTask<Guid?> ValidateAsync(HttpContext http, string identifier, CancellationToken ct)
+    {
+        var userId = http.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return Guid.TryParse(identifier, out var id)
+            && await db.Memberships.AnyAsync(m => m.UserId == userId && m.WorkspaceId == id, ct) ? id : null;
+    }
+}
+```
+
+- This is also the place to refuse a suspended tenant.
+- There is no tenant yet when it runs, so the membership table can't be tenant-owned.
+- It adds a query to every request. If you cache the answer, removal takes as long as the cache does.
+- A refused user gets 403 everywhere after `UseMultiTenant`, signing out included. Handle sign-out before it.
+- It runs once per request, so a connection that stays open, such as a WebSocket, isn't checked again.
 
 ## Background jobs and work across tenants
 
