@@ -84,7 +84,7 @@ public static class TenantIsolation
         ]);
     }
 
-    private static string TableName(string table, string? schema) => schema is null ? Quote(table) : $"{Quote(schema)}.{Quote(table)}";
+    internal static string TableName(string table, string? schema) => schema is null ? Quote(table) : $"{Quote(schema)}.{Quote(table)}";
 
     private static string Quote(string identifier) => $"\"{identifier.Replace("\"", "\"\"")}\"";
 }

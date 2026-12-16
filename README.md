@@ -141,7 +141,7 @@ Caches, files and queues aren't covered yet: put the tenant in those keys and na
 
 | Feature | What it does |
 |---|---|
-| `AddPostgreSqlIsolation<TContext>()` | Tells Postgres the current tenant each time a connection opens, and checks the app's role at startup |
+| `AddPostgreSqlIsolation<TContext>()` | Tells Postgres the current tenant each time a connection opens, and checks the app's role and tables at startup |
 | `EnableTenantIsolation`, `DisableTenantIsolation` | Add or remove a table's policies in a migration |
 | `TenantIsolation.EnableSql`, `DisableSql` | The same as SQL, if you don't use EF Core migrations |
 | `db.UseTenantAsync(tenantId)` | Sets the tenant part-way through a transaction, such as when signing up a new one |
@@ -155,7 +155,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app; -- a
 
 The app checks its role as it starts, and stops if it's the wrong kind. The database must be reachable then. `AddPostgreSqlIsolation<ShopDbContext>(checkRole: false)` turns the check off.
 
-**2. Turn on isolation** in the migration that creates each table. Nothing warns you about a table you miss:
+**2. Turn on isolation** in the migration that creates each table. The app won't start if a table that holds tenants' rows is missing it:
 
 ```csharp
 migrationBuilder.EnableTenantIsolation("Products");
@@ -163,6 +163,8 @@ migrationBuilder.EnableTenantIsolation("Invoices", o => o.AllowSystem = true);
 ```
 
 Without `AllowSystem`, a system scope sees nothing in that table. `SharedWithColumn` and `ReadableByAll` cover rows shared with one other tenant or readable by everyone.
+
+To leave a table unprotected on purpose, use `AddPostgreSqlIsolation<ShopDbContext>(except: typeof(Product))`. The check looks at whether row-level security is on, not at what policies you write yourself. It skips tables that don't exist yet, so run migrations before the app starts. It also skips views: create those over tenant tables `WITH (security_invoker = true)`, or they read with their owner's rights and can show every tenant's rows.
 
 **3. Avoid transaction-mode poolers.** PgBouncer in that mode, Neon's `-pooler` endpoint and Npgsql multiplexing can run a statement on a connection set up for another request. Nothing checks for this. Use Npgsql's own pool.
 

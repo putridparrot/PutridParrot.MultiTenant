@@ -24,12 +24,20 @@ public static class MultiTenantPostgreSqlExtensions
     /// Connects when the app's host starts, and stops it if the role is a superuser or has <c>BYPASSRLS</c>, as Postgres
     /// then skips every policy. The app also won't start if the database can't be reached.
     /// </param>
-    public static MultiTenantBuilder AddPostgreSqlIsolation<TContext>(this MultiTenantBuilder builder, bool checkRole = true)
+    /// <param name="checkTables">
+    /// Does the same if a table that holds tenants' rows isn't protected by row-level security. Tables that don't exist
+    /// yet are skipped, and views aren't checked.
+    /// </param>
+    /// <param name="except">Entities whose tables are meant to have no row-level security.</param>
+    public static MultiTenantBuilder AddPostgreSqlIsolation<TContext>(this MultiTenantBuilder builder, bool checkRole = true, bool checkTables = true, params Type[] except)
         where TContext : DbContext, ITenantDbContext
     {
         builder.Services.ConfigureDbContext<TContext>(options => options.UsePostgreSqlIsolation());
-        if (checkRole)
-            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, DatabaseRoleCheck<TContext>>());
+        if (checkRole || checkTables)
+        {
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, IsolationCheck<TContext>>(services =>
+                new(services.GetRequiredService<IServiceScopeFactory>(), checkRole, checkTables, except)));
+        }
         return builder;
     }
 
