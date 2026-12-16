@@ -15,14 +15,18 @@ internal sealed class TenantOptionsExtension : IDbContextOptionsExtension
     public void ApplyServices(IServiceCollection services) =>
         new EntityFrameworkServicesBuilder(services).TryAdd<IConventionSetPlugin, TenantFilterCheckPlugin>();
 
-    public void Validate(IDbContextOptions options)
+    // EF Core skips this if it already has internal services for like options, from any context. So AddEntityFrameworkCore
+    // checks for a pool as well, and so does building the model, for a pool made by hand.
+    public void Validate(IDbContextOptions options) => RefusePooling(options);
+
+    internal static void RefusePooling(IDbContextOptions options)
     {
         if (options.FindExtension<CoreOptionsExtension>()?.MaxPoolSize is not null)
-        {
-            throw new InvalidOperationException(
-                "A multi-tenant DbContext can't be pooled: a pooled context keeps the tenant context it was created with. Use AddDbContext instead of AddDbContextPool.");
-        }
+            throw PoolingRefused();
     }
+
+    internal static InvalidOperationException PoolingRefused() => new(
+        "A multi-tenant DbContext can't be pooled: a pooled context keeps the tenant context it was created with. Use AddDbContext instead of AddDbContextPool.");
 
     private sealed class ExtensionInfo(IDbContextOptionsExtension extension) : DbContextOptionsExtensionInfo(extension)
     {
@@ -34,10 +38,11 @@ internal sealed class TenantOptionsExtension : IDbContextOptionsExtension
     }
 }
 
-internal sealed class TenantFilterCheckPlugin : IConventionSetPlugin
+internal sealed class TenantFilterCheckPlugin(IDbContextOptions options) : IConventionSetPlugin
 {
     public ConventionSet ModifyConventions(ConventionSet conventionSet)
     {
+        TenantOptionsExtension.RefusePooling(options);
         conventionSet.ModelFinalizingConventions.Add(new TenantFilterCheck());
         conventionSet.ModelFinalizingConventions.Add(new TenantForeignKeyCheck());
         return conventionSet;
