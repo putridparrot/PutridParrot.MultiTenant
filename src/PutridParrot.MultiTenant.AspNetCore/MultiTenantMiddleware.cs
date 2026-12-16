@@ -6,10 +6,14 @@ namespace PutridParrot.MultiTenant.AspNetCore;
 
 internal sealed partial class MultiTenantMiddleware(RequestDelegate next, IEnumerable<ITenantResolver> resolvers, ILogger<MultiTenantMiddleware> logger)
 {
+    /// <summary>Marks requests this has seen, so that what depends on it can tell when the order is wrong.</summary>
+    public static readonly object HasRun = new();
+
     private readonly ITenantResolver[] _resolvers = [.. resolvers];
 
     public async Task InvokeAsync(HttpContext http, ITenantContext tenant)
     {
+        http.Items[HasRun] = true;
         foreach (var resolver in _resolvers)
         {
             var identifier = await resolver.ResolveAsync(http);

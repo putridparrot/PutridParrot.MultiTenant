@@ -7,7 +7,7 @@ Early alpha, for .NET 10 and .NET 11. Not yet published to NuGet.
 | Package | What it adds |
 |---|---|
 | `PutridParrot.MultiTenant` | The current tenant, and scopes for background work |
-| `PutridParrot.MultiTenant.AspNetCore` | Finds the tenant of a request |
+| `PutridParrot.MultiTenant.AspNetCore` | Finds the tenant of a request, and rate limits per tenant |
 | `PutridParrot.MultiTenant.EntityFrameworkCore` | Query filters and a save guard |
 | `PutridParrot.MultiTenant.EntityFrameworkCore.PostgreSQL` | Postgres row-level security |
 
@@ -81,6 +81,29 @@ await scopes.RunAsSystemAsync("nightly totals", async (services, ct) =>
 ```
 
 Inject `ITenantScopeFactory`. Each call gets its own scope, so use the services it passes you. `AcrossTenants()` throws outside a system scope, and the reason is logged.
+
+## Rate limits per tenant
+
+Give each tenant an allowance of its own, so a busy one can't use up another's:
+
+```csharp
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = 429; // ASP.NET Core's default is 503
+    o.AddTenantPolicy("api",
+        limitFor: (http, tenantId) => http.User.HasClaim("plan", "pro")
+            ? new(1000, TimeSpan.FromMinutes(1))
+            : new(100, TimeSpan.FromMinutes(1)) { Burst = 200 },
+        withoutTenant: new(20, TimeSpan.FromMinutes(1))); // per IP address
+});
+
+app.UseMultiTenant();
+app.UseRateLimiter(); // after UseMultiTenant, or requests throw
+
+app.MapGet("/products", (ShopDbContext db) => db.Products.ToListAsync()).RequireRateLimiting("api");
+```
+
+`limitFor` runs on every request, so don't query the database in it. Allowances are kept in memory, so each instance of the app counts separately. Behind a proxy, use `UseForwardedHeaders`, or all requests without a tenant share the proxy's address.
 
 ## What is and isn't covered
 
