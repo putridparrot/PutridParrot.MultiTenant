@@ -25,10 +25,10 @@ public static class MultiTenantPostgreSqlExtensions
     /// then skips every policy. The app also won't start if the database can't be reached.
     /// </param>
     /// <param name="checkTables">
-    /// Does the same if a table that holds tenants' rows isn't protected by row-level security. Tables that don't exist
-    /// yet are skipped, and views aren't checked.
+    /// Does the same if a table that holds tenants' rows isn't protected by row-level security, or a view the app can
+    /// use gets past it. Tables that don't exist yet are skipped.
     /// </param>
-    /// <param name="except">Entities whose tables are meant to have no row-level security.</param>
+    /// <param name="except">Entities whose tables or views are meant to have no row-level security.</param>
     public static MultiTenantBuilder AddPostgreSqlIsolation<TContext>(this MultiTenantBuilder builder, bool checkRole = true, bool checkTables = true, params Type[] except)
         where TContext : DbContext, ITenantDbContext
     {
