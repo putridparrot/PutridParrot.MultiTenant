@@ -32,6 +32,7 @@ public static class MultiTenantPostgreSqlExtensions
     public static MultiTenantBuilder AddPostgreSqlIsolation<TContext>(this MultiTenantBuilder builder, bool checkRole = true, bool checkTables = true, params Type[] except)
         where TContext : DbContext, ITenantDbContext
     {
+        builder.AddEntityFrameworkCore<TContext>();
         builder.Services.ConfigureDbContext<TContext>(options => options.UsePostgreSqlIsolation());
         if (checkRole || checkTables)
         {

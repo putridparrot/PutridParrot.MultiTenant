@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Internal;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace PutridParrot.MultiTenant.EntityFrameworkCore;
@@ -11,7 +12,15 @@ public static class MultiTenantEntityFrameworkCoreExtensions
     public static MultiTenantBuilder AddEntityFrameworkCore<TContext>(this MultiTenantBuilder builder)
         where TContext : DbContext, ITenantDbContext
     {
-        builder.Services.ConfigureDbContext<TContext>(options => options.UseMultiTenant());
+        builder.Services.ConfigureDbContext<TContext>((services, options) =>
+        {
+            // Looks for the pool itself, as the options may not say yet that they are for one.
+#pragma warning disable EF1001 // an internal type, but the only sign of a pool among the services
+            if (services.GetService<IServiceProviderIsService>()?.IsService(typeof(IDbContextPool<TContext>)) == true)
+#pragma warning restore EF1001
+                throw TenantOptionsExtension.PoolingRefused();
+            options.UseMultiTenant();
+        });
         return builder;
     }
 

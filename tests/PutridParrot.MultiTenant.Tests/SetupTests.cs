@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using PutridParrot.MultiTenant.EntityFrameworkCore;
+using PutridParrot.MultiTenant.EntityFrameworkCore.PostgreSQL;
 
 namespace PutridParrot.MultiTenant.Tests;
 
@@ -59,16 +61,49 @@ public sealed class SetupTests
         Assert.Contains("implement ITenantOwned there", Assert.Throws<InvalidOperationException>(() => db.Model).Message);
     }
 
+    public static TheoryData<string, bool> Pools => new()
+    {
+        { "pool", false }, { "pool", true }, { "factory", false }, { "factory", true }, { "postgres", false }, { "postgres", true }
+    };
+
+    // An unpooled context goes first, because EF Core then reuses its internal services without validating the options.
+    [Theory, MemberData(nameof(Pools))]
+    public void Pooling_fails_whatever_was_used_before(string kind, bool poolFirst)
+    {
+        UseModel<PoolableDbContext>(services => services.AddDbContext<PoolableDbContext>(o => o.UseNpgsql(NoDatabase)), kind, poolFirst);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            Assert.Contains("can't be pooled", Assert.Throws<InvalidOperationException>(() => UseModel<PoolableDbContext>(services =>
+                _ = kind == "factory"
+                    ? services.AddPooledDbContextFactory<PoolableDbContext>(o => o.UseNpgsql(NoDatabase))
+                    : services.AddDbContextPool<PoolableDbContext>(o => o.UseNpgsql(NoDatabase)), kind, poolFirst)).Message);
+        }
+    }
+
     [Fact]
-    public void Pooling_fails()
+    public void Pooling_by_hand_fails()
+    {
+        using (var other = new PoolableDbContext(Options<PoolableDbContext>()))
+            Assert.NotNull(other.Model);
+        var factory = new PooledDbContextFactory<HandPooledDbContext>(Options<HandPooledDbContext>());
+        Assert.Contains("can't be pooled", Assert.Throws<InvalidOperationException>(() =>
+        {
+            using var db = factory.CreateDbContext();
+            _ = db.Model;
+        }).Message);
+    }
+
+    private static void UseModel<T>(Action<IServiceCollection> register, string kind, bool registerFirst) where T : DbContext, ITenantDbContext
     {
         var services = new ServiceCollection();
-        services.AddDbContextPool<PoolableDbContext>(o => o.UseNpgsql(NoDatabase));
-        services.AddMultiTenant().AddEntityFrameworkCore<PoolableDbContext>();
+        if (registerFirst) register(services);
+        var multiTenant = services.AddMultiTenant();
+        _ = kind == "postgres" ? multiTenant.AddPostgreSqlIsolation<T>() : multiTenant.AddEntityFrameworkCore<T>();
+        if (!registerFirst) register(services);
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
-        Assert.Contains("can't be pooled", Assert.Throws<InvalidOperationException>(() =>
-            scope.ServiceProvider.GetRequiredService<PoolableDbContext>().Model).Message);
+        using var db = scope.ServiceProvider.GetService<IDbContextFactory<T>>()?.CreateDbContext() ?? scope.ServiceProvider.GetRequiredService<T>();
+        _ = db.Model;
     }
 
     private static DbContextOptions<T> Options<T>() where T : DbContext
@@ -96,6 +131,11 @@ public sealed class SetupTests
             b.Entity<Pet>();
             b.ApplyTenantFilters(this);
         }
+    }
+
+    private class HandPooledDbContext(DbContextOptions<HandPooledDbContext> options) : DbContext(options), ITenantDbContext
+    {
+        public ITenantContext CurrentTenant { get; } = new TenantContext();
     }
 
     public class PoolableDbContext(DbContextOptions<PoolableDbContext> options) : DbContext(options), ITenantDbContext
