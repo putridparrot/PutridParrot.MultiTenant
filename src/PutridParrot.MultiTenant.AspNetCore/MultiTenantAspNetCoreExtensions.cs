@@ -8,9 +8,16 @@ namespace PutridParrot.MultiTenant.AspNetCore;
 /// <summary>Adds tenant resolution to ASP.NET Core. Resolvers are tried in the order they are added; the first to find a tenant wins.</summary>
 public static class MultiTenantAspNetCoreExtensions
 {
-    /// <summary>Takes the tenant's id from a claim of the signed-in user. Trusted: needs no <see cref="ITenantAccessValidator"/>.</summary>
-    public static MultiTenantBuilder ResolveFromClaim(this MultiTenantBuilder builder, string claimType) =>
-        builder.ResolveWith(new ClaimTenantResolver(claimType));
+    /// <summary>Takes the tenant from a claim of the signed-in user.</summary>
+    /// <param name="builder">The builder.</param>
+    /// <param name="claimType">The claim that holds the tenant's id.</param>
+    /// <param name="checkAccess">
+    /// False trusts the claim for as long as the user's token or cookie lasts, so someone removed from a tenant keeps
+    /// their access until then. True asks your <see cref="ITenantAccessValidator"/> on every request, with the claim's
+    /// value as the identifier.
+    /// </param>
+    public static MultiTenantBuilder ResolveFromClaim(this MultiTenantBuilder builder, string claimType, bool checkAccess = false) =>
+        builder.ResolveWith(new ClaimTenantResolver(claimType, checkAccess));
 
     /// <summary>Takes the tenant from a route parameter, such as <c>/w/{workspace}/projects</c>.</summary>
     public static MultiTenantBuilder ResolveFromRoute(this MultiTenantBuilder builder, string routeParameter) =>
@@ -34,7 +41,7 @@ public static class MultiTenantAspNetCoreExtensions
         return builder;
     }
 
-    /// <summary>Sets what decides whether a user may use the tenant a request names. Required by every resolver except claims.</summary>
+    /// <summary>Sets what decides whether a user may use the tenant a request names. Required by every resolver except claims, and by those too with <c>checkAccess</c>.</summary>
     public static MultiTenantBuilder ValidateAccessWith<TValidator>(this MultiTenantBuilder builder)
         where TValidator : class, ITenantAccessValidator
     {
@@ -56,7 +63,7 @@ public static class MultiTenantAspNetCoreExtensions
             app.ApplicationServices.GetRequiredService<IServiceProviderIsService>().IsService(typeof(ITenantAccessValidator)) == false)
         {
             throw new InvalidOperationException(
-                "Callers can put any tenant in a route, header or subdomain, so an ITenantAccessValidator must check it. Add one with ValidateAccessWith<T>().");
+                "Callers can put any tenant in a route, header or subdomain, so an ITenantAccessValidator must check it, as it must a claim with checkAccess. Add one with ValidateAccessWith<T>().");
         }
 
         return app.UseMiddleware<MultiTenantMiddleware>();

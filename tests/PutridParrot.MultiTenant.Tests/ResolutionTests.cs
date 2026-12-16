@@ -24,6 +24,40 @@ public sealed class ResolutionTests
         Assert.Equal(Acme.ToString(), await GetAsync(app, "/open", tenantClaim: Acme.ToString()));
     }
 
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task Removing_a_user_takes_effect_at_once_if_claims_are_checked(bool checkAccess)
+    {
+        var members = new Members { Allowed = true };
+        await using var app = await StartAsync(t =>
+        {
+            t.ResolveFromClaim("tenant_id", checkAccess).ValidateAccessWith<ClaimCheck>();
+            t.Services.AddSingleton(members);
+        });
+        Task<HttpResponseMessage> Send() => SendAsync(app, "/needs-tenant", "sam", Acme.ToString());
+
+        Assert.Equal(HttpStatusCode.OK, (await Send()).StatusCode);
+        members.Allowed = false; // the token still says Acme
+        Assert.Equal(checkAccess ? HttpStatusCode.Forbidden : HttpStatusCode.OK, (await Send()).StatusCode);
+        members.Allowed = true;
+        Assert.Equal(Acme.ToString(), await (await Send()).Content.ReadAsStringAsync());
+        Assert.Equal(checkAccess ? 3 : 0, members.Checks);
+    }
+
+    [Fact]
+    public async Task A_checked_claim_that_is_missing_is_not_sent_to_the_validator()
+    {
+        var members = new Members { Allowed = true };
+        await using var app = await StartAsync(t =>
+        {
+            t.ResolveFromClaim("tenant_id", checkAccess: true).ValidateAccessWith<ClaimCheck>();
+            t.Services.AddSingleton(members);
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(app, "/needs-tenant", "sam")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await SendAsync(app, "/needs-tenant", null)).StatusCode);
+        Assert.Equal("none", await GetAsync(app, "/open"));
+        Assert.Equal(0, members.Checks);
+    }
+
     [Theory]
     [InlineData(null, null, HttpStatusCode.Unauthorized)] // not signed in
     [InlineData("sam", null, HttpStatusCode.Forbidden)] // no tenant
@@ -91,8 +125,28 @@ public sealed class ResolutionTests
             StartAsync(t => t.ResolveFromHeader("X-Tenant")))).Message);
 
     [Fact]
+    public async Task Checked_claims_need_a_validator() =>
+        Assert.Contains("ITenantAccessValidator", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            StartAsync(t => t.ResolveFromClaim("tenant_id", checkAccess: true)))).Message);
+
+    [Fact]
     public Task At_least_one_resolver_is_needed() =>
         Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(_ => { }));
+
+    private sealed class Members
+    {
+        public bool Allowed { get; set; }
+        public int Checks { get; set; }
+    }
+
+    private sealed class ClaimCheck(Members members) : ITenantAccessValidator
+    {
+        public ValueTask<Guid?> ValidateAsync(HttpContext http, string identifier, CancellationToken cancellationToken)
+        {
+            members.Checks++;
+            return new(members.Allowed && Guid.TryParse(identifier, out var id) ? id : null);
+        }
+    }
 
     private sealed class Membership : ITenantAccessValidator
     {

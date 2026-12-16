@@ -32,9 +32,9 @@ public interface ITenantAccessValidator
     ValueTask<Guid?> ValidateAsync(HttpContext http, string identifier, CancellationToken cancellationToken);
 }
 
-internal sealed class ClaimTenantResolver(string claimType) : ITenantResolver
+internal sealed class ClaimTenantResolver(string claimType, bool checkAccess) : ITenantResolver
 {
-    public bool IsTrusted => true;
+    public bool IsTrusted => !checkAccess;
 
     public ValueTask<string?> ResolveAsync(HttpContext http)
     {
