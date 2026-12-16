@@ -55,6 +55,7 @@ public class WorkspaceDbContext(DbContextOptions<WorkspaceDbContext> options, IT
         b.Entity<Project>().HasIndex(p => new { p.TenantId, p.Name }).IsUnique();
         b.Entity<AuditRecord>().HasIndex(a => new { a.TenantId, a.At });
         b.ApplyTenantFilters(this);
+        b.ApplyTenantForeignKeys();
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess) => throw new NotSupportedException("Use SaveChangesAsync.");

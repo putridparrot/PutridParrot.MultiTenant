@@ -39,6 +39,7 @@ internal sealed class TenantFilterCheckPlugin : IConventionSetPlugin
     public ConventionSet ModifyConventions(ConventionSet conventionSet)
     {
         conventionSet.ModelFinalizingConventions.Add(new TenantFilterCheck());
+        conventionSet.ModelFinalizingConventions.Add(new TenantForeignKeyCheck());
         return conventionSet;
     }
 }
@@ -61,4 +62,11 @@ internal sealed class TenantFilterCheck : IModelFinalizingConvention
             }
         }
     }
+}
+
+/// <summary>Fails when a foreign key could point at another tenant's row, so a forgotten ApplyTenantForeignKeys call can't go unnoticed.</summary>
+internal sealed class TenantForeignKeyCheck : IModelFinalizingConvention
+{
+    public void ProcessModelFinalizing(IConventionModelBuilder modelBuilder, IConventionContext<IConventionModelBuilder> context) =>
+        TenantForeignKeys.Check(modelBuilder.Metadata);
 }

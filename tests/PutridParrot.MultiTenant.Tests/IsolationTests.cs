@@ -60,7 +60,7 @@ public sealed class IsolationTests(PostgresFixture postgres) : IClassFixture<Pos
 
     // Row-level security doesn't apply to foreign key checks, so only a key that includes the tenant prevents this.
     [Theory, InlineData(false), InlineData(true)]
-    public async Task An_ordinary_foreign_key_can_point_at_another_tenants_row_but_Include_hides_it(bool rls)
+    public async Task An_excepted_foreign_key_can_point_at_another_tenants_row_but_Include_hides_it(bool rls)
     {
         await AsMe(rls, async db =>
         {

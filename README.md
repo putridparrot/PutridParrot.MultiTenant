@@ -8,7 +8,7 @@ Early alpha, for .NET 10 and .NET 11. Not yet published to NuGet.
 |---|---|
 | `PutridParrot.MultiTenant` | The current tenant, and scopes for background work |
 | `PutridParrot.MultiTenant.AspNetCore` | Finds the tenant of a request, and rate limits per tenant |
-| `PutridParrot.MultiTenant.EntityFrameworkCore` | Query filters and a save guard |
+| `PutridParrot.MultiTenant.EntityFrameworkCore` | Query filters, a save guard, and foreign keys that stay within a tenant |
 | `PutridParrot.MultiTenant.EntityFrameworkCore.PostgreSQL` | Postgres row-level security: [features and setup](#postgresql) |
 
 Only the last package knows about Postgres. The others don't depend on any one database, so another relational EF Core provider should work, without the row-level security layer. Only Postgres is tested.
@@ -24,7 +24,7 @@ public class Product : TenantEntity
 }
 ```
 
-Give your context the tenant and apply the filters:
+Give your context the tenant and apply the filters and foreign keys:
 
 ```csharp
 public class ShopDbContext(DbContextOptions<ShopDbContext> options, ITenantContext tenant)
@@ -33,7 +33,12 @@ public class ShopDbContext(DbContextOptions<ShopDbContext> options, ITenantConte
     public ITenantContext CurrentTenant => tenant;
     public DbSet<Product> Products => Set<Product>();
 
-    protected override void OnModelCreating(ModelBuilder b) => b.ApplyTenantFilters(this);
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        // your own configuration first
+        b.ApplyTenantFilters(this);
+        b.ApplyTenantForeignKeys();
+    }
 }
 ```
 
@@ -119,15 +124,14 @@ The test suite tries each of these as one tenant attacking another:
 | `ExecuteUpdate` that changes `TenantId` itself | **Not stopped** | Stopped |
 | `IgnoreQueryFilters()` | **Not stopped** | Stopped |
 | `SqlQuery`, `ExecuteSql` | **Not stopped** | Stopped |
-| A foreign key pointing at another tenant's row | **Not stopped** | **Not stopped** |
+| A foreign key pointing at another tenant's row | Stopped | Stopped |
 
-For the last one, include the tenant in the key, as Postgres doesn't apply row-level security to foreign key checks:
+For the last one, `ApplyTenantForeignKeys` adds `TenantId` to every foreign key between tenant-owned entities, as Postgres doesn't apply row-level security to foreign key checks:
 
-```csharp
-b.Entity<Order>().HasMany(o => o.Lines).WithOne()
-    .HasForeignKey(l => new { l.OrderId, l.TenantId })
-    .HasPrincipalKey(o => new { o.Id, o.TenantId });
-```
+- It changes the schema: those foreign keys gain a column, and the tables they point at gain a unique constraint. The migration fails if a row already points at another tenant's.
+- Pass an entity as `except:` if its foreign keys are meant to cross tenants.
+- A many-to-many join needs an entity of its own that is tenant-owned, and `DeleteBehavior.SetNull` must become `ClientSetNull`. Both throw otherwise.
+- Not checked: columns that hold another row's id without a foreign key, and foreign keys from entities that aren't tenant-owned.
 
 Caches, files and queues aren't covered yet: put the tenant in those keys and names yourself.
 
@@ -169,7 +173,7 @@ Row-level security protects against mistakes in your code, not against SQL injec
 - `TenantId` is a `Guid`, and becomes a concurrency token: that is what stops an update through a made-up entity carrying another row's id. Such a save throws `DbUpdateConcurrencyException`.
 - If your `SaveChanges` override reads `TenantId`, for an audit trail say, call `ChangeTracker.EnforceTenant(CurrentTenant)` first.
 - To give an entity a filter of its own, declare one named `TenantFilter.Name` before `ApplyTenantFilters`. To let every tenant read an entity, pass it as `except:`.
-- Forgetting `ApplyTenantFilters`, or using `AddDbContextPool`, throws when the context is first used.
+- Forgetting `ApplyTenantFilters`, having a foreign key that could cross tenants, or using `AddDbContextPool`, throws when the context is first used.
 - Table-per-type inheritance hasn't been tested.
 
 ## Samples

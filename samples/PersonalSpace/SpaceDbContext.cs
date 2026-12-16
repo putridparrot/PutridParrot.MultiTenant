@@ -62,12 +62,10 @@ public class SpaceDbContext(DbContextOptions<SpaceDbContext> options, ITenantCon
         {
             due.HasKey(d => d.ReminderId);
             due.HasIndex(d => d.DueAt);
-            // The key includes the tenant, so a due time can't belong to a different space than its reminder.
-            due.HasOne<Reminder>().WithOne()
-                .HasForeignKey<ReminderDue>(d => new { d.ReminderId, d.TenantId })
-                .HasPrincipalKey<Reminder>(r => new { r.Id, r.TenantId });
+            due.HasOne<Reminder>().WithOne().HasForeignKey<ReminderDue>(d => d.ReminderId);
         });
 
         b.ApplyTenantFilters(this, except: typeof(ReminderDue));
+        b.ApplyTenantForeignKeys(); // a due time can't belong to a different space than its reminder
     }
 }
