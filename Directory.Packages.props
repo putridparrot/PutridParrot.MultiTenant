@@ -11,6 +11,7 @@
     <NpgsqlEfVersion>11.0.0</NpgsqlEfVersion>
   </PropertyGroup>
   <ItemGroup>
+    <PackageVersion Include="Microsoft.Extensions.Caching.Abstractions" Version="$(DotNetPackages)" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(DotNetPackages)" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="$(DotNetPackages)" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="$(DotNetPackages)" />
@@ -20,6 +21,7 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="$(DotNetTestPackages)" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="$(NpgsqlEfVersion)" />
     <!-- Tests -->
+    <PackageVersion Include="Microsoft.Extensions.Caching.Hybrid" Version="10.0.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="$(DotNetTestPackages)" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />
