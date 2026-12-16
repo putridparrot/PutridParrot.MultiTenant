@@ -1,4 +1,3 @@
-using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,9 +14,9 @@ public static class MultiTenantPostgreSqlExtensions
     /// <see cref="TenantIsolation.EnableTenantIsolation"/>.
     /// </summary>
     /// <remarks>
-    /// The tenant is a session setting, so this needs session-mode connections: Npgsql's own pool is fine. A
-    /// transaction-mode pooler (PgBouncer in that mode, Neon's "-pooler" endpoint) or Npgsql multiplexing is not, since
-    /// a statement could run on a connection set up for someone else's request.
+    /// The tenant is set for one transaction at a time, so connections may be shared by a transaction-mode pooler, such
+    /// as PgBouncer. Commands that don't go through EF Core, on a connection taken from the context, have no tenant and
+    /// see nothing, unless they run in a transaction begun with <c>Database.BeginTransaction</c>.
     /// </remarks>
     /// <param name="builder">The builder.</param>
     /// <param name="checkRole">
@@ -44,19 +43,18 @@ public static class MultiTenantPostgreSqlExtensions
 
     /// <summary>The same for a context created by hand, as tests and design-time factories do.</summary>
     public static DbContextOptionsBuilder UsePostgreSqlIsolation(this DbContextOptionsBuilder options) =>
-        options.UseMultiTenant().AddInterceptors(TenantConnectionInterceptor.Instance);
+        options.UseMultiTenant().AddInterceptors(TenantSettingInterceptor.Instance);
 
     /// <summary>
-    /// Sets the tenant part-way through, including on a connection that is already open. For when the tenant is only
-    /// known once a transaction has started, such as while creating it. <c>ITenantContext.Set</c> alone doesn't reach
-    /// an open connection, which would go on seeing nothing.
+    /// Sets the tenant part-way through a transaction. For when the tenant is only known once it has started, such as
+    /// while creating the tenant. <c>ITenantContext.Set</c> alone doesn't reach a transaction that is already open, so
+    /// saves in it would be refused.
     /// </summary>
     public static async Task UseTenantAsync<TContext>(this TContext context, Guid tenantId, CancellationToken cancellationToken = default)
         where TContext : DbContext, ITenantDbContext
     {
         context.CurrentTenant.Set(tenantId);
-        var connection = context.Database.GetDbConnection();
-        if (connection.State == ConnectionState.Open)
-            await TenantConnectionInterceptor.ApplyAsync(connection, context.CurrentTenant, cancellationToken, context.Database.CurrentTransaction?.GetDbTransaction());
+        if (context.Database.CurrentTransaction is { } transaction)
+            await TenantSettingInterceptor.ApplyAsync(context.Database.GetDbConnection(), context.CurrentTenant, transaction.GetDbTransaction(), cancellationToken);
     }
 }
