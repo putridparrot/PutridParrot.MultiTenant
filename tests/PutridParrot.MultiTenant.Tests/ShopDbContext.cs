@@ -16,7 +16,7 @@ public class OrderLine : TenantEntity
     public required string Text { get; set; }
 }
 
-/// <summary>Has an ordinary foreign key, without the tenant: nothing stops it pointing at another tenant's order.</summary>
+/// <summary>Left out of ApplyTenantForeignKeys, so nothing stops it pointing at another tenant's order.</summary>
 public class Attachment : TenantEntity
 {
     public Guid OrderId { get; set; }
@@ -47,14 +47,10 @@ public class ShopDbContext(DbContextOptions<ShopDbContext> options, ITenantConte
 
     protected override void OnModelCreating(ModelBuilder b)
     {
-        // The line's foreign key includes the tenant, so a line can't point at another tenant's order.
-        b.Entity<Order>().HasMany(o => o.Lines).WithOne()
-            .HasForeignKey(l => new { l.OrderId, l.TenantId })
-            .HasPrincipalKey(o => new { o.Id, o.TenantId });
-
         b.Entity<SharedNote>().HasQueryFilter(TenantFilter.Name,
             n => n.TenantId == CurrentTenant.TenantId || n.SharedWith == CurrentTenant.TenantId);
 
         b.ApplyTenantFilters(this, except: typeof(JobDue));
+        b.ApplyTenantForeignKeys(except: typeof(Attachment));
     }
 }
