@@ -9,6 +9,13 @@
     <PackageTags>multi-tenant;multitenancy;saas;tenant</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/putridparrot/PutridParrot.MultiTenant</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/putridparrot/PutridParrot.MultiTenant.git</RepositoryUrl>
+    <!-- Lets a debugger step into the exact source a package was built from. -->
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
   <ItemGroup>
     <None Include="$(MSBuildThisFileDirectory)../README.md" Pack="true" PackagePath="/" Visible="false" />
