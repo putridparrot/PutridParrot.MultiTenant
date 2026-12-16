@@ -11,6 +11,8 @@ Early alpha, for .NET 10 and .NET 11. Not yet published to NuGet.
 | `PutridParrot.MultiTenant.EntityFrameworkCore` | Query filters and a save guard |
 | `PutridParrot.MultiTenant.EntityFrameworkCore.PostgreSQL` | Postgres row-level security |
 
+Only the last package knows about Postgres. The others don't depend on any one database, so another relational EF Core provider should work, without the row-level security layer. Only Postgres is tested.
+
 ## Getting started
 
 Mark what belongs to a tenant, with the base class or by implementing `ITenantOwned`:
@@ -140,10 +142,10 @@ migrationBuilder.EnableTenantIsolation("Invoices", o => o.AllowSystem = true);
 
 Without `AllowSystem`, a system scope sees nothing in that table. `SharedWithColumn` and `ReadableByAll` cover rows shared with one other tenant or readable by everyone.
 
-Two things silently turn the protection off or break it:
+Two things turn the protection off or break it:
 
-- **The app's database role.** Superusers and `BYPASSRLS` roles skip every policy. Run migrations as the owner and the app as an ordinary role.
-- **Transaction-mode poolers.** PgBouncer in that mode, Neon's `-pooler` endpoint and Npgsql multiplexing can run a statement on a connection set up for another request. Use Npgsql's own pool.
+- **The app's database role.** Superusers and `BYPASSRLS` roles skip every policy. Run migrations as the owner and the app as an ordinary role. The app checks this as it starts and stops if the role is wrong, so it also needs the database to be reachable then; `AddPostgreSqlIsolation<ShopDbContext>(checkRole: false)` turns the check off.
+- **Transaction-mode poolers.** PgBouncer in that mode, Neon's `-pooler` endpoint and Npgsql multiplexing can run a statement on a connection set up for another request. Nothing checks for this. Use Npgsql's own pool.
 
 It protects against mistakes in your code, not against SQL injection: injected SQL could change the tenant setting itself.
 
