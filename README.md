@@ -6,8 +6,8 @@ Early alpha, for .NET 10 and .NET 11. Not yet published to NuGet.
 
 | Package | What it adds |
 |---|---|
-| `PutridParrot.MultiTenant` | The current tenant, and scopes for background work |
-| `PutridParrot.MultiTenant.AspNetCore` | Finds the tenant of a request, and rate limits per tenant |
+| `PutridParrot.MultiTenant` | The current tenant, scopes for background work, and caches kept separate per tenant |
+| `PutridParrot.MultiTenant.AspNetCore` | Finds the tenant of a request, and rate limits and output caching per tenant |
 | `PutridParrot.MultiTenant.EntityFrameworkCore` | Query filters, a save guard, and foreign keys that stay within a tenant |
 | `PutridParrot.MultiTenant.EntityFrameworkCore.PostgreSQL` | Postgres row-level security: [features and setup](#postgresql) |
 
@@ -89,6 +89,27 @@ await scopes.RunAsSystemAsync("nightly totals", async (services, ct) =>
 
 Inject `ITenantScopeFactory`. Each call gets its own scope, so use the services it passes you. `AcrossTenants()` throws outside a system scope, and the reason is logged.
 
+## Caching per tenant
+
+A cache key without the tenant in it can serve one tenant's data to another. Inject `TenantHybridCache`, `TenantDistributedCache` or `TenantMemoryCache` in place of `HybridCache`, `IDistributedCache` or `IMemoryCache`:
+
+```csharp
+app.MapGet("/products", (TenantHybridCache cache, ShopDbContext db, CancellationToken ct) =>
+    cache.GetOrCreateAsync("products", async token => await db.Products.ToListAsync(token), cancellationToken: ct))
+    .RequireTenant();
+```
+
+- They work like the originals, on top of the cache your app already registers, with the tenant added to each key. `AddMultiTenant` registers them.
+- With no tenant, or in a system scope, they throw. Keep what tenants share in the ordinary cache.
+- `TenantHybridCache` keeps tags separate too. `RemoveByTagAsync("*")` clears the current tenant's entries only.
+- Nothing stops code from putting tenants' data in the ordinary caches. If users of one tenant see different data, put the user in the key yourself.
+
+For output caching, add `VaryByTenant` to each policy that caches tenants' pages, and put `UseOutputCache` after `UseMultiTenant`:
+
+```csharp
+builder.Services.AddOutputCache(o => o.AddPolicy("catalogue", p => p.VaryByTenant().Expire(TimeSpan.FromMinutes(1))));
+```
+
 ## Rate limits per tenant
 
 Give each tenant an allowance of its own, so a busy one can't use up another's:
@@ -133,7 +154,7 @@ For the last one, `ApplyTenantForeignKeys` adds `TenantId` to every foreign key 
 - A many-to-many join needs an entity of its own that is tenant-owned, and `DeleteBehavior.SetNull` must become `ClientSetNull`. Both throw otherwise.
 - Not checked: columns that hold another row's id without a foreign key, and foreign keys from entities that aren't tenant-owned.
 
-Caches, files and queues aren't covered yet: put the tenant in those keys and names yourself.
+Files and queues aren't covered yet: put the tenant in those names yourself. For caches, see [Caching per tenant](#caching-per-tenant).
 
 ## PostgreSQL
 

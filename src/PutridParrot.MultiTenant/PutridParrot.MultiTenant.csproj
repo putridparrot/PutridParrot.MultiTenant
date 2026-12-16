@@ -3,6 +3,7 @@
     <Description>Tenant context, tenant scopes and tenant-owned entities: the core of PutridParrot.MultiTenant.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Caching.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
   </ItemGroup>
