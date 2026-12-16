@@ -233,8 +233,8 @@ Row-level security protects against mistakes in your code, not against SQL injec
 
 ## Samples
 
-- [PersonalSpace](samples/PersonalSpace): every user is a tenant, with shared diaries and a reminder job.
-- [TeamWorkspace](samples/TeamWorkspace): the tenant is in the URL, with members, an audit trail and a job across workspaces.
+- [PersonalSpace](https://github.com/putridparrot/PutridParrot.MultiTenant/tree/main/samples/PersonalSpace): every user is a tenant, with shared diaries and a reminder job.
+- [TeamWorkspace](https://github.com/putridparrot/PutridParrot.MultiTenant/tree/main/samples/TeamWorkspace): the tenant is in the URL, with members, an audit trail and a job across workspaces.
 
 ```
 docker compose -f samples/compose.yaml up -d
@@ -244,3 +244,7 @@ dotnet run --project samples/PersonalSpace
 ## Building
 
 `dotnet test` needs Docker, and the .NET 10 and 11 runtimes.
+
+## Security
+
+Please report a way past the isolation [privately](https://github.com/putridparrot/PutridParrot.MultiTenant/security/policy), not in a public issue.
